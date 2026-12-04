@@ -16,6 +16,8 @@ import secrets
 import sqlite3
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from decimal import ROUND_HALF_UP, Decimal
 
 import jwt
@@ -117,7 +119,41 @@ def verify_pw(password: str, stored: str) -> bool:
 # statement therefore goes through one re-entrant lock. This lock is a workaround for a
 # driver limitation, not the mechanism that prevents overselling: that is the conditional
 # INSERT ... SELECT in `enrol` (ADR-002).
+#
+# The lock has to cover a read as a whole, not only the call that starts it. A sqlite3
+# cursor is stepped lazily, so returning one and fetching afterwards reads the shared
+# connection with no lock held, and another thread's COMMIT/ROLLBACK can then end the
+# pending statement. That is what made `enrol` answer 404 for a section that existed; see
+# reports/CI_CONCURRENCY_50_RUN_ANALYSIS.md. `execute` therefore reads its rows before the
+# lock is released and hands back a `_Result`, never a live cursor.
 DB_LOCK = threading.RLock()
+
+
+class _Result:
+    """Rows already read from the connection, so no live cursor escapes the lock.
+
+    Callers keep the cursor-style interface they used before (`fetchone`, `fetchall`,
+    iteration, `rowcount`), but the rows are a list fixed at the moment the statement ran,
+    so a later COMMIT or ROLLBACK in another thread cannot change what this reports.
+    """
+
+    __slots__ = ("_rows", "rowcount")
+
+    def __init__(self, rows: list[sqlite3.Row], rowcount: int) -> None:
+        self._rows = rows
+        self.rowcount = rowcount
+
+    def fetchone(self) -> sqlite3.Row | None:
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self) -> list[sqlite3.Row]:
+        return list(self._rows)
+
+    def __iter__(self) -> Iterator[sqlite3.Row]:
+        return iter(self._rows)
+
+    def __len__(self) -> int:
+        return len(self._rows)
 
 
 class _LockedConnection:
@@ -126,13 +162,23 @@ class _LockedConnection:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
 
-    def execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
+    @property
+    def in_transaction(self) -> bool:
+        """True while a unit of work is open on the shared connection."""
         with DB_LOCK:
-            return self._conn.execute(sql, params)
+            return self._conn.in_transaction
 
-    def executescript(self, script: str) -> sqlite3.Cursor:
+    def execute(self, sql: str, params: tuple = ()) -> _Result:
         with DB_LOCK:
-            return self._conn.executescript(script)
+            cursor = self._conn.execute(sql, params)
+            # fetchall() steps the statement to completion first, so rowcount is final for
+            # queries and for conditional DML (INSERT ... SELECT ... WHERE).
+            return _Result(cursor.fetchall(), cursor.rowcount)
+
+    def executescript(self, script: str) -> _Result:
+        with DB_LOCK:
+            cursor = self._conn.executescript(script)
+            return _Result([], cursor.rowcount)
 
     def commit(self) -> None:
         with DB_LOCK:
@@ -141,6 +187,26 @@ class _LockedConnection:
     def rollback(self) -> None:
         with DB_LOCK:
             self._conn.rollback()
+
+
+@contextmanager
+def _unit_of_work() -> Iterator[None]:
+    """Run one logical operation as a single critical section.
+
+    Statements, commit and rollback happen under one acquisition of `DB_LOCK`, so no other
+    request can interleave a statement between this operation's write and its commit.
+    `DB_LOCK` is re-entrant, so the `DB.execute`/`commit`/`rollback` calls inside the block
+    re-enter it on the same thread instead of deadlocking. Any exception - including one
+    this operation raises on purpose - rolls back, so an unfinished transaction can never
+    leak into the next request and be committed or discarded by it.
+    """
+    with DB_LOCK:
+        try:
+            yield
+        except BaseException:
+            DB.rollback()
+            raise
+        DB.commit()
 
 
 DB = _LockedConnection(connect())
@@ -254,12 +320,14 @@ def healthz() -> dict:
 @app.post("/api/v1/auth/register", status_code=201)
 def register(payload: RegisterIn) -> dict:
     subject = "S-" + secrets.token_hex(4)
-    try:
-        DB.execute("INSERT INTO account VALUES (?,?,?,?)",
-                   (payload.email.lower(), hash_pw(payload.password), subject, "student"))
-    except sqlite3.IntegrityError as exc:
-        raise Conflict("email is already registered") from exc
-    DB.commit()
+    # Hashing is pure CPU and touches no shared state; keep it out of the critical section.
+    pw_hash = hash_pw(payload.password)
+    with _unit_of_work():
+        try:
+            DB.execute("INSERT INTO account VALUES (?,?,?,?)",
+                       (payload.email.lower(), pw_hash, subject, "student"))
+        except sqlite3.IntegrityError as exc:
+            raise Conflict("email is already registered") from exc
     return {"subject": subject, "role": "student"}
 
 
@@ -273,63 +341,66 @@ def login(payload: LoginIn) -> dict:
 
 @app.get("/api/v1/sections")
 def sections() -> list[dict]:
-    return [{**dict(row), "enrolled": active_count(row["section_id"]),
-             "seats_left": row["capacity"] - active_count(row["section_id"])}
-            for row in DB.execute("SELECT * FROM section ORDER BY section_id")]
+    # One critical section so `enrolled` and `seats_left` describe the same instant.
+    with DB_LOCK:
+        return [{**dict(row), "enrolled": active_count(row["section_id"]),
+                 "seats_left": row["capacity"] - active_count(row["section_id"])}
+                for row in DB.execute("SELECT * FROM section ORDER BY section_id")]
 
 
 @app.post("/api/v1/sections/{section_id}/enrolments", status_code=201)
 def enrol(section_id: str, who: dict = Depends(current_user)) -> dict:
     if who["role"] != "student":
         raise PermissionDenied("only students may enrol themselves")
-    section = DB.execute("SELECT * FROM section WHERE section_id = ?", (section_id,)).fetchone()
-    if section is None:
-        raise NotFound(f"section {section_id} not found")
-    enrolment_id = secrets.token_hex(6)
-    # One statement decides and writes, so the capacity and enrolment-limit checks
-    # cannot be interleaved with a concurrent insert (ADR-002, corrected in Phase 7).
-    # A separate SELECT-then-INSERT lets two requests both read a spare seat.
+    # The lookup and the write are one critical section: a section that exists must never
+    # be reported missing because another thread committed between the two calls.
     with DB_LOCK:
-        return _insert_enrolment(section_id, who, enrolment_id)
+        section = DB.execute("SELECT * FROM section WHERE section_id = ?",
+                             (section_id,)).fetchone()
+        if section is None:
+            raise NotFound(f"section {section_id} not found")
+        # One statement decides and writes, so the capacity and enrolment-limit checks
+        # cannot be interleaved with a concurrent insert (ADR-002, corrected in Phase 7).
+        # A separate SELECT-then-INSERT lets two requests both read a spare seat.
+        return _insert_enrolment(section_id, who, secrets.token_hex(6))
 
 
 def _insert_enrolment(section_id: str, who: dict, enrolment_id: str) -> dict:
-    try:
-        cursor = DB.execute(
-            "INSERT INTO enrolment (enrolment_id, student_id, section_id, status, created_at)"
-            " SELECT ?, ?, ?, 'active', ?"
-            " WHERE (SELECT COUNT(*) FROM enrolment"
-            "        WHERE section_id = ? AND status = 'active')"
-            "       < (SELECT capacity FROM section WHERE section_id = ?)"
-            "   AND (SELECT COUNT(*) FROM enrolment"
-            "        WHERE student_id = ? AND status = 'active')"
-            "       < ?",
-            (enrolment_id, who["sub"], section_id, now(),
-             section_id, section_id, who["sub"], MAX_ACTIVE),
-        )
-    except sqlite3.IntegrityError as exc:
-        DB.rollback()
-        raise Conflict("already enrolled in this section") from exc
+    with _unit_of_work():
+        try:
+            inserted = DB.execute(
+                "INSERT INTO enrolment (enrolment_id, student_id, section_id, status, created_at)"
+                " SELECT ?, ?, ?, 'active', ?"
+                " WHERE (SELECT COUNT(*) FROM enrolment"
+                "        WHERE section_id = ? AND status = 'active')"
+                "       < (SELECT capacity FROM section WHERE section_id = ?)"
+                "   AND (SELECT COUNT(*) FROM enrolment"
+                "        WHERE student_id = ? AND status = 'active')"
+                "       < ?",
+                (enrolment_id, who["sub"], section_id, now(),
+                 section_id, section_id, who["sub"], MAX_ACTIVE),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise Conflict("already enrolled in this section") from exc
 
-    if cursor.rowcount == 0:
-        DB.rollback()
-        if active_for_student(who["sub"]) >= MAX_ACTIVE:
-            raise Conflict(f"at most {MAX_ACTIVE} active enrolments")
-        raise Conflict("section is full")
-    DB.commit()
-    return {"enrolment_id": enrolment_id}
+        if inserted.rowcount == 0:
+            if active_for_student(who["sub"]) >= MAX_ACTIVE:
+                raise Conflict(f"at most {MAX_ACTIVE} active enrolments")
+            raise Conflict("section is full")
+        return {"enrolment_id": enrolment_id}
 
 
 @app.delete("/api/v1/enrolments/{enrolment_id}", status_code=204)
 def drop(enrolment_id: str, who: dict = Depends(current_user)):
-    row = DB.execute("SELECT student_id FROM enrolment WHERE enrolment_id = ?",
-                     (enrolment_id,)).fetchone()
-    if row is None:
-        raise NotFound(f"enrolment {enrolment_id} not found")
-    if who["role"] == "student" and row["student_id"] != who["sub"]:
-        raise PermissionDenied("students may only drop their own enrolments")
-    DB.execute("UPDATE enrolment SET status='dropped' WHERE enrolment_id = ?", (enrolment_id,))
-    DB.commit()
+    with _unit_of_work():
+        row = DB.execute("SELECT student_id FROM enrolment WHERE enrolment_id = ?",
+                         (enrolment_id,)).fetchone()
+        if row is None:
+            raise NotFound(f"enrolment {enrolment_id} not found")
+        if who["role"] == "student" and row["student_id"] != who["sub"]:
+            raise PermissionDenied("students may only drop their own enrolments")
+        DB.execute("UPDATE enrolment SET status='dropped' WHERE enrolment_id = ?",
+                   (enrolment_id,))
     return None
 
 
@@ -337,24 +408,25 @@ def drop(enrolment_id: str, who: dict = Depends(current_user)):
 def grade(enrolment_id: str, payload: GradeIn, who: dict = Depends(current_user)) -> dict:
     if who["role"] != "faculty":
         raise PermissionDenied("only faculty may record grades")
-    row = DB.execute("SELECT student_id, status FROM enrolment WHERE enrolment_id = ?",
-                     (enrolment_id,)).fetchone()
-    if row is None:
-        raise NotFound(f"enrolment {enrolment_id} not found")
-    if row["status"] != "active":
-        # A withdrawn enrolment is history: it can be read, not graded.
-        raise Conflict("enrolment is not active; grade a live enrolment")
-    old = DB.execute("SELECT letter FROM grade WHERE enrolment_id = ?",
-                     (enrolment_id,)).fetchone()
-    DB.execute(
-        "INSERT INTO grade VALUES (?,?,?,?) ON CONFLICT (enrolment_id) DO UPDATE SET"
-        " letter = excluded.letter, recorded_by = excluded.recorded_by,"
-        " recorded_at = excluded.recorded_at",
-        (enrolment_id, payload.letter, who["sub"], now()))
-    DB.execute("INSERT INTO grade_audit (enrolment_id, old_letter, new_letter, actor, at)"
-               " VALUES (?,?,?,?,?)",
-               (enrolment_id, old["letter"] if old else None, payload.letter, who["sub"], now()))
-    DB.commit()
+    with _unit_of_work():
+        row = DB.execute("SELECT student_id, status FROM enrolment WHERE enrolment_id = ?",
+                         (enrolment_id,)).fetchone()
+        if row is None:
+            raise NotFound(f"enrolment {enrolment_id} not found")
+        if row["status"] != "active":
+            # A withdrawn enrolment is history: it can be read, not graded.
+            raise Conflict("enrolment is not active; grade a live enrolment")
+        old = DB.execute("SELECT letter FROM grade WHERE enrolment_id = ?",
+                         (enrolment_id,)).fetchone()
+        DB.execute(
+            "INSERT INTO grade VALUES (?,?,?,?) ON CONFLICT (enrolment_id) DO UPDATE SET"
+            " letter = excluded.letter, recorded_by = excluded.recorded_by,"
+            " recorded_at = excluded.recorded_at",
+            (enrolment_id, payload.letter, who["sub"], now()))
+        DB.execute("INSERT INTO grade_audit (enrolment_id, old_letter, new_letter, actor, at)"
+                   " VALUES (?,?,?,?,?)",
+                   (enrolment_id, old["letter"] if old else None, payload.letter, who["sub"],
+                    now()))
     return {"enrolment_id": enrolment_id, "letter": payload.letter}
 
 
