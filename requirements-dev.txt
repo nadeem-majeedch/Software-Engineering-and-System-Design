@@ -1,0 +1,33 @@
+# =============================================================================
+# Software Engineering and System Design — development / validation tooling
+# =============================================================================
+#     python -m pip install -r requirements-dev.txt
+#
+# These packages are needed to run the quality gates in tools/ and to build the
+# documentation site. Students do NOT need them to study the notebooks.
+# =============================================================================
+
+-r requirements.txt
+
+# --- Test tooling -----------------------------------------------------------
+pytest>=8.3,<10
+pytest-cov>=5.0,<8
+coverage>=7.6,<8
+
+# --- Documentation site (MkDocs + Material for MkDocs) ----------------------
+mkdocs>=1.6,<2
+mkdocs-material>=9.5,<10
+pymdown-extensions>=10.9,<11
+mkdocs-minify-plugin>=0.8,<1
+
+# --- Repository / notebook quality gates ------------------------------------
+nbformat>=5.10,<6
+nbclient>=0.10,<1
+ipykernel>=6.29,<8
+
+# --- Optional: render PlantUML sources to images ----------------------------
+# PlantUML itself is a Java program, not a pip package.  The two front-ends
+# below are optional conveniences; diagrams/README.md documents the manual
+# option (the public PlantUML server or a local plantuml.jar).
+# plantuml-markdown>=3.9
+# plantuml

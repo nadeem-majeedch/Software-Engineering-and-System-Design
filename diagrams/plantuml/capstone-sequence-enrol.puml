@@ -1,0 +1,43 @@
+@startuml capstone-sequence-enrol
+' One scenario: enrol, with the capacity/duplicate alternatives explicitly modelled.
+autonumber
+
+actor Student as S
+participant "API\n/routers" as A
+participant "EnrolmentService" as V
+participant "Repository" as R
+database "DB" as D
+
+S -> A : POST /sections/{id}/enrolments
+A -> A : verify JWT, read subject and role
+A -> V : enrol(student_id, section_id)
+V -> D : BEGIN
+V -> R : active_enrolment(student, section)?
+R --> V : none
+alt duplicate exists
+  V -> D : ROLLBACK
+  V --> A : Conflict
+  A --> S : 409 problem+json
+else no duplicate
+  V -> R : active_count(section)
+  R --> V : n
+  alt n >= capacity
+    V -> D : ROLLBACK
+    V --> A : Conflict("section is full")
+    A --> S : 409 problem+json
+  else capacity available
+    V -> R : INSERT enrolment
+    R -> D : INSERT (UNIQUE where status='active')
+    V -> D : COMMIT
+    V --> A : enrolment_id
+    A --> S : 201 Created + Location
+  end
+end
+
+note over V, D
+  The capacity check and the insert share
+  one transaction: this is what makes the
+  rule hold under concurrent requests
+  (ADR-002).
+end note
+@enduml

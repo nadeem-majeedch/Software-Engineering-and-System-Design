@@ -1,0 +1,37 @@
+@startuml capstone-deployment
+' Protocols and ports are on the links: that is what is needed during an incident.
+skinparam componentStyle rectangle
+
+node "Client device" {
+  component "Browser" as B
+}
+
+node "Application host" {
+  component "nginx\nTLS termination\n:443" as N
+  component "uvicorn worker 1\n:8000" as U1
+  component "uvicorn worker 2\n:8000" as U2
+  component "outbox worker\n(planned, M4)" as W
+}
+
+node "Data tier" {
+  database "PostgreSQL primary\n:5432" as P
+  database "read replica\n:5432" as RR
+  database "nightly backup\n7-day retention" as BK
+}
+
+B --> N : HTTPS 443
+N --> U1 : HTTP 8000
+N --> U2 : HTTP 8000
+U1 --> P : TCP 5432
+U2 --> P : TCP 5432
+U1 --> RR : TCP 5432 (reports only)
+W --> P : TCP 5432 (poll outbox)
+P --> RR : streaming replication
+P --> BK : nightly dump
+
+note bottom of RR
+  Reports read from the replica; anything
+  the user just wrote must read from the
+  primary (read-your-writes).
+end note
+@enduml

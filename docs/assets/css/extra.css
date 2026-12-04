@@ -1,0 +1,80 @@
+/* Course-specific styling for the MkDocs Material site.
+   Kept small on purpose: the theme does the work, this file fixes readability of tables
+   and code, which are the two things this course uses most. */
+
+:root {
+  --course-table-stripe: rgba(0, 0, 0, 0.035);
+  --course-caption: #5c6b7a;
+  --course-warn-border: #b7791f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --course-table-stripe: rgba(255, 255, 255, 0.045);
+    --course-caption: #a9b6c4;
+  }
+}
+
+/* Wide tables scroll instead of breaking the layout. */
+.md-typeset__table {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.md-typeset table:not([class]) {
+  font-size: 0.72rem;
+  display: table;
+  min-width: 100%;
+}
+
+.md-typeset table:not([class]) th {
+  white-space: nowrap;
+}
+
+.md-typeset table:not([class]) tr:nth-child(even) {
+  background-color: var(--course-table-stripe);
+}
+
+/* Mermaid diagrams: keep them inside the content column and readable. */
+.mermaid {
+  text-align: center;
+  margin: 1.25rem 0;
+  overflow-x: auto;
+}
+
+/* Code blocks that hold expected output should wrap rather than scroll. */
+.md-typeset pre > code {
+  tab-size: 4;
+}
+
+.md-typeset .highlight pre {
+  max-height: 32rem;
+}
+
+/* Captions under diagrams and tables. */
+.md-typeset .caption,
+.md-typeset figcaption {
+  color: var(--course-caption);
+  font-size: 0.7rem;
+  text-align: center;
+}
+
+/* Call out the honesty notes used throughout the course material. */
+.md-typeset .admonition.warning {
+  border-left-width: 0.2rem;
+  border-left-color: var(--course-warn-border);
+}
+
+/* Print: diagrams and tables are what students bring to exams. */
+@media print {
+  .md-typeset a::after {
+    content: " (" attr(href) ")";
+    font-size: 0.6rem;
+    color: var(--course-caption);
+  }
+
+  .md-typeset .mermaid,
+  .md-typeset table {
+    break-inside: avoid;
+  }
+}

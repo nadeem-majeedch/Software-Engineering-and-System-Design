@@ -1,0 +1,82 @@
+@startuml capstone-class
+' Domain model for the University Management and Learning Platform.
+' Names match projects/capstone/app.py and notebooks/SE13_Capstone_Project.ipynb.
+
+hide empty members
+skinparam classAttributeIconSize 0
+
+class Student {
+  +studentId : str
+  +email : str
+  +programme : str
+  +activeEnrolments() : int
+  +canEnrolAnother() : bool
+}
+
+class Course {
+  +code : str
+  +title : str
+  +credits : int
+}
+
+class Section {
+  +sectionId : str
+  +term : str
+  +capacity : int
+  +instructor : str
+  +seatsLeft() : int
+  +canAccept() : bool
+}
+
+class Enrolment {
+  +enrolmentId : str
+  +status : str
+  +createdAt : datetime
+  +drop() : void
+}
+
+class Grade {
+  +letter : str
+  +recordedBy : str
+  +recordedAt : datetime
+}
+
+class GradeAudit {
+  +auditId : int
+  +oldLetter : str
+  +newLetter : str
+  +actor : str
+  +at : datetime
+}
+
+class Repository <<interface>> {
+  +get(id)
+  +save(entity)
+}
+
+class SqlEnrolmentRepository {
+  +get(id)
+  +save(entity)
+}
+
+Student "1" --> "0..*" Enrolment : enrols >
+Section "1" --> "0..*" Enrolment : contains >
+Course "1" --> "1..*" Section : offered as >
+Enrolment "1" --> "0..1" Grade : receives >
+Grade "1" --> "0..*" GradeAudit : records >
+SqlEnrolmentRepository ..|> Repository
+Enrolment ..> Repository : persisted through
+
+note right of Enrolment
+  Association class: it exists only because
+  a student joined a section, and it carries
+  the grade. UNIQUE(student, section)
+  WHERE status = 'active'
+end note
+
+note bottom of GradeAudit
+  Append-only. Every change records actor,
+  old value, new value and time, so a
+  dispute can be answered from data.
+end note
+@enduml

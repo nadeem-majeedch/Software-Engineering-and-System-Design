@@ -1,0 +1,42 @@
+@startuml capstone-usecase
+'Six use cases, three actors, one include and one extend.
+left to right direction
+skinparam packageStyle rectangle
+
+actor Student
+actor Faculty
+actor Registrar
+
+rectangle "University Management and Learning Platform" {
+  usecase "View sections" as UC1
+  usecase "Enrol in section" as UC2
+  usecase "Drop enrolment" as UC3
+  usecase "View transcript" as UC4
+  usecase "Record grade" as UC5
+  usecase "View occupancy report" as UC6
+
+  usecase "Check capacity and limits" as UCC
+  usecase "Notify student" as UCN
+}
+
+Student --> UC1
+Student --> UC2
+Student --> UC3
+Student --> UC4
+Faculty --> UC5
+Registrar --> UC6
+
+UC2 ..> UCC : <<include>>
+UC5 ..> UCN : <<extend>>
+
+note right of UCC
+  Mandatory: every enrolment attempt
+  must pass capacity, duplicate and
+  enrolment-limit checks.
+end note
+
+note right of UCN
+  Optional: only when the grade
+  publication triggers a notification.
+end note
+@enduml

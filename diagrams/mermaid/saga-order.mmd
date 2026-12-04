@@ -1,0 +1,34 @@
+%% Order saga with compensations. Renders on GitHub and in the MkDocs site.
+sequenceDiagram
+    autonumber
+    actor C as Customer
+    participant O as Order service
+    participant I as Inventory
+    participant P as Payment (simulated)
+    participant N as Notification
+
+    C->>O: POST /orders (Idempotency-Key)
+    O->>O: create order (state=pending)
+    O->>I: reserve(sku, qty, key)
+    alt out of stock
+        I-->>O: OutOfStock
+        O->>O: state=cancelled (reason)
+        O-->>C: 409 problem+json
+    else reserved
+        I-->>O: reservation_id
+        O->>O: state=reserved
+        O->>P: charge(amount, key)
+        alt declined or timeout
+            P-->>O: error
+            O->>I: release(reservation_id)
+            O->>O: state=cancelled (reason)
+            O-->>C: 402 or 409 with reason
+        else authorised
+            P-->>O: payment_id
+            O->>O: state=confirmed
+            O->>N: OrderPlaced (async, at-least-once)
+            O-->>C: 201 with order id
+        end
+    end
+
+    Note over O,N: Publication goes through the outbox in the same transaction as the<br/>state change, so a crash cannot lose the event (ADR-004).

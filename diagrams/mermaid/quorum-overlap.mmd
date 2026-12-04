@@ -1,0 +1,17 @@
+%% Why R + W > N is necessary and sufficient for quorum overlap.
+flowchart LR
+    subgraph Case1["N=3, W=2, R=2  →  R+W=4 > 3  overlap guaranteed"]
+        A1[(r1)] --- A2[(r2)] --- A3[(r3)]
+        A1 -.- note1["write set {r1,r2}"]
+        A2 -.- note2["read set {r2,r3}"]
+        note1 --> X["intersection: r2"]
+        note2 --> X
+    end
+
+    subgraph Case2["N=5, W=2, R=2  →  R+W=4 ≤ 5  no overlap possible"]
+        B1[(r1)] --- B2[(r2)] --- B3[(r3)] --- B4[(r4)] --- B5[(r5)]
+        B1 -.- note3["write set {r1,r2}"]
+        B4 -.- note4["read set {r4,r5}"]
+        note3 --> Y["intersection: none"]
+        note4 --> Y
+    end

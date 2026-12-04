@@ -1,0 +1,85 @@
+name: Validate course
+
+# Runs on every push and pull request. It is intentionally the same set of checks a student
+# can run locally, so a green run here means the repository is usable as published.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Structure, notebooks, tests, site
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Check that notebooks match their sources
+        run: python tools/build_notebooks.py --check
+
+      - name: Validate repository structure
+        run: python tools/validate_course.py
+
+      - name: Run the example test suite
+        run: python -m pytest -q
+
+      - name: Build the site strictly
+        run: python -m mkdocs build --strict
+
+  notebooks:
+    name: Execute all notebooks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: validate
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Execute notebooks from a fresh kernel
+        run: python tools/run_notebooks.py
+
+      - name: Upload execution log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: notebook-execution-log
+          path: tools/_all.out
+          if-no-files-found: ignore
+          retention-days: 7

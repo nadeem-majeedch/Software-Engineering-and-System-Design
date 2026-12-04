@@ -1,0 +1,102 @@
+site_name: Software Engineering and System Design
+site_description: A complete course in software engineering, API design, architecture and system design.
+site_author: Course team
+copyright: MIT licensed course material
+
+docs_dir: docs
+site_dir: site_build
+
+theme:
+  name: material
+  language: en
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: teal
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - navigation.top
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.tabs.link
+
+extra_css:
+  - assets/css/extra.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search
+
+nav:
+  - Home: index.md
+  - Start:
+      - Learning roadmap: learning-roadmap.md
+      - Troubleshooting: troubleshooting-guide.md
+  - Course:
+      - Modules: course/modules.md
+      - Syllabus: course/syllabus.md
+  - Reference:
+      - Software engineering: software-engineering-quick-reference.md
+      - Object orientation: oop-quick-reference.md
+      - SOLID: solid-principles-reference.md
+      - Design patterns: design-patterns-reference.md
+      - UML: uml-diagram-reference.md
+      - Testing: software-testing-reference.md
+      - REST APIs: rest-api-reference.md
+      - FastAPI: fastapi-reference.md
+      - Architecture: software-architecture-reference.md
+      - Microservices: microservices-reference.md
+      - Distributed systems: distributed-systems-reference.md
+      - System design: system-design-interview-reference.md
+  - Language:
+      - Glossary: glossary.md
+      - Terminology: software-engineering-terminology.md
+  - Reports:
+      - Implementation report: FINAL_IMPLEMENTATION_REPORT.md
+      - Coverage matrix: COURSE_COVERAGE_MATRIX.md
+      - Validation report: VALIDATION_REPORT.md
+      - Known limitations: KNOWN_LIMITATIONS.md
+  - Phase 7 audit:
+      - Final audit report: PHASE_7_FINAL_AUDIT_REPORT.md
+      - Educational quality: PHASE_7_EDUCATIONAL_QUALITY_AUDIT.md
+      - Security and capstone: PHASE_7_SECURITY_AND_CAPSTONE_AUDIT.md
+      - Diagram verification: PHASE_7_DIAGRAM_VERIFICATION.md
+      - Website and CI: PHASE_7_WEBSITE_AND_CI_AUDIT.md
+      - Cross-platform: PHASE_7_CROSS_PLATFORM_AUDIT.md
+      - Remediation log: PHASE_7_REMEDIATION_LOG.md

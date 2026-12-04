@@ -1,0 +1,36 @@
+%% Layered architecture for the capstone, with read and write paths marked.
+%% Renders on GitHub and in the MkDocs site.
+flowchart TB
+    subgraph Edge["Edge"]
+        CDN["CDN / static"]
+        LB["Reverse proxy<br/>TLS, rate limit"]
+    end
+
+    subgraph App["Application (FastAPI)"]
+        direction TB
+        API["Routers<br/>validation, status codes"]
+        AUTH["Auth<br/>scrypt + JWT"]
+        SVC["Domain services<br/>capacity, GPA, audit"]
+        REPO["Repositories<br/>all SQL"]
+    end
+
+    subgraph Data["Data"]
+        DB[("SQLite (dev)<br/>PostgreSQL (prod)")]
+        AUD[("grade_audit")]
+    end
+
+    Client["Browser"] --> CDN --> LB --> API
+    LB --> API
+    API --> AUTH
+    API --> SVC
+    SVC --> REPO
+    REPO --> DB
+    SVC --> AUD
+
+    Read["READ PATH<br/>GET /sections, /transcript<br/>cache-friendly, replica-safe"] -.-> API
+    Write["WRITE PATH<br/>POST /enrolments, /grade<br/>transaction + constraint"] -.-> API
+
+    classDef read fill:#e8f4ff,stroke:#2b6cb0
+    classDef write fill:#fff5e6,stroke:#b7791f
+    class Read read
+    class Write write

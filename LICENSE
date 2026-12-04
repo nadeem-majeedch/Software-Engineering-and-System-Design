@@ -1,0 +1,37 @@
+MIT License
+
+Copyright (c) 2026 The Software Engineering and System Design course authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------------------------
+NOTE FOR THE REPOSITORY OWNER (not part of the licence grant)
+
+This licence applies only to material the copyright holder actually owns. Before
+publishing this repository:
+
+1. Confirm that no part of the course was produced under an institutional contract
+   or derived from another institution's course notes, which may restrict the right
+   to relicense it.
+2. Replace "The Software Engineering and System Design course authors" with the
+   correct legal name if you want the copyright line to name a specific person.
+3. Record any third-party material you add in docs/ATTRIBUTION.md, together with its
+   source and licence.
+
+See README.md section 13 for the reasoning behind these points.
